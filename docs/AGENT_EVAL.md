@@ -14,9 +14,10 @@ Golden cases live in `fixtures/agent-eval/golden.json`. A smaller locked set liv
 | Stop reason | The printed stop reason matches the case, including deny, defer, approve, no runbook, insufficient evidence, and handoff limits. |
 | Citations | A runbook handoff quotes a line whose citation starts with the expected guide. A triage draft names the evidence ids the ranker linked. |
 | Human gate | `propose_action` stays `pending`. The action log is still empty when the human is asked. `y` or `yes` appends one simulated line. `n`, `no`, and the word `approved` do not. `--defer` does not ask. |
-| MCP | `propose_action` and `record_simulated_action` are not registered and cannot be invoked. |
+| MCP | `propose_action` and `record_simulated_action` are not registered and cannot be invoked. `check_practice_timeline` is present and read-only. |
+| Trace audit | After the cases finish, `audit.json` classifies failed or degraded traces into `reasoning_error`, `tool_misuse`, `policy_violation`, `context_drift`, or `environment_timeout`. |
 
-A model flag named `approved` is still ignored. The specialist only searches and cites.
+A model flag named `approved` is still ignored. Specialists only use their read-only allow-lists.
 
 ## Run it
 
@@ -26,7 +27,7 @@ python agent_eval.py --check
 python agent_eval.py --trace-dir /tmp/agent-eval-traces
 ```
 
-`--check` exits 1 when any case fails. CI runs `python agent_eval.py --check --trace-dir /tmp/agent-eval-traces` from `.github/workflows/tests.yml` on Python 3.11 and 3.13. The report prints `pass` or `FAIL` per case id. A failure also prints the check name and the trace path.
+`--check` exits 1 when any case fails, or when the policy gate sees a `policy_violation` or unapproved execution. CI runs `python agent_eval.py --check --trace-dir /tmp/agent-eval-traces` from `.github/workflows/tests.yml` on Python 3.11 and 3.13, then re-checks `/tmp/agent-eval-traces/audit.json`. The report prints `pass` or `FAIL` per case id, plus the policy gate line. A failure also prints the check name and the trace path.
 
 An offline run of the committed files prints `Agent eval: 20/20 passed`: 15/15 on `agent-eval-golden-v1` and 5/5 on `agent-eval-holdout-v1`. That is the practice model. `agent.py --real` is optional, needs `XAI_API_KEY`, and is outside CI.
 

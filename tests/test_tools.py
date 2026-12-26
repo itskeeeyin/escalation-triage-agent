@@ -172,7 +172,8 @@ def test_record_simulated_action_is_not_a_model_tool():
     assert "record_simulated_action" not in TOOLS
     with pytest.raises(AgentError) as caught:
         call_tool("record_simulated_action", {})
-    assert caught.value.name == "UNKNOWN_TOOL"
+    # Denied by policy.json; not offered on the model tool list.
+    assert caught.value.name in {"POLICY_VIOLATION", "UNKNOWN_TOOL"}
 
 
 def test_call_tool_strips_approved_before_propose(tmp_path, monkeypatch):

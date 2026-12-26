@@ -59,7 +59,15 @@ def test_unknown_tool_is_an_mcp_error_result():
     })
     body = json.loads(response["result"]["content"][0]["text"])
     assert response["result"]["isError"] is True
-    assert body["error"] == "UNKNOWN_TOOL"
+    # Denied write tools are refused by policy before registration lookup finishes.
+    assert body["error"] in {"POLICY_VIOLATION", "UNKNOWN_TOOL"}
+
+
+def test_timeline_tool_is_read_only():
+    payload = invoke_tool("check_practice_timeline", {"escalation_id": "INC-CLOUDFLARE-01"})
+    assert payload["escalation_id"] == "INC-CLOUDFLARE-01"
+    assert payload["timeline"]
+    assert any(event["kind"] == "deploy" for event in payload["timeline"])
 
 
 def test_serve_round_trip():

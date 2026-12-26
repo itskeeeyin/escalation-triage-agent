@@ -26,6 +26,7 @@ import agent
 from errors import AgentError
 from practice_model import PracticeModel
 from sample_data import SAMPLE_ID, get_escalation, list_escalations
+from tool_policy import classify_action_risk, load_policy
 
 try:
     import streamlit as st
@@ -149,17 +150,46 @@ def _hypotheses(state):
     return "\n".join(lines)
 
 
+def _risk_tier_for_proposal(proposal):
+    if not isinstance(proposal, dict):
+        return ""
+    if proposal.get("risk_tier") in {"low", "medium", "high"}:
+        return proposal["risk_tier"]
+    return classify_action_risk(proposal.get("kind") or "propose_action")
+
+
 def _pending_text(proposal):
     if not isinstance(proposal, dict):
         return ""
+    tier = _risk_tier_for_proposal(proposal)
     return "\n".join([
         "Nothing has run yet.",
         f"kind: {proposal.get('kind')}",
         f"target: {proposal.get('target')}",
         f"reason: {proposal.get('reason')}",
         f"details: {proposal.get('details')}",
+        f"risk_tier: {tier} (high = simulated mitigation; needs explicit human yes plus a recorded reason)",
         "A yes appends one simulated line. It does not restart, roll back, page anyone, or send the draft.",
     ])
+
+
+def _audit_text(state, result):
+    """Compact audit view for the page: risk tiers and stop reason."""
+    policy = load_policy()
+    tiers = policy.get("risk_tiers") or {}
+    proposal = state.pending_approval or {}
+    tier = _risk_tier_for_proposal(proposal) if proposal else ""
+    lines = [
+        f"stop_reason: {result.stop_reason}",
+        "risk_tiers: low = autonomous read/search; medium = draft/diagnostics; high = simulated mitigation",
+    ]
+    if tier:
+        blurb = (tiers.get(tier) or {}).get("description") or tier
+        lines.append(f"pending_action_risk: {tier} — {blurb}")
+    if state.customer_draft:
+        lines.append("draft_risk: medium — local draft only; not sent")
+    lines.append("specialists: runbook + telemetry are read_only; they cannot approve or simulate writes")
+    return "\n".join(lines)
 
 
 def view_from_result(result, action_log):
@@ -178,6 +208,8 @@ def view_from_result(result, action_log):
         "citations": _citations(state),
         "trace": "\n".join(state.step_log) or "(no steps)",
         "pending": _pending_text(state.pending_approval),
+        "audit": _audit_text(state, result),
+        "risk_tier": _risk_tier_for_proposal(state.pending_approval) if state.pending_approval else "",
         "log_text": log_text,
         "escalation_id": state.escalation_id,
     }
@@ -214,6 +246,8 @@ def _run(session, *, defer_approval, answer, fresh):
             "citations": "",
             "trace": "",
             "pending": "",
+            "audit": "",
+            "risk_tier": "",
             "log_text": "",
             "escalation_id": escalation_id,
         }
@@ -227,6 +261,8 @@ def _run(session, *, defer_approval, answer, fresh):
             "citations": "",
             "trace": "",
             "pending": "",
+            "audit": "",
+            "risk_tier": "",
             "log_text": "",
             "escalation_id": escalation_id,
         }
@@ -273,6 +309,13 @@ def draw(view, session):
     st.text(view.get("citations") or "")
     st.subheader("What the agent did, step by step")
     st.text(view.get("trace") or "")
+    if view.get("audit"):
+        st.subheader("Risk tiers and audit")
+        st.text(view["audit"])
+        st.caption(
+            "Low risk reads run on their own. Medium risk drafts stay local until you treat them as ready. "
+            "High risk simulated mitigations need an explicit Approve click and a recorded reason."
+        )
     if view.get("log_text"):
         st.subheader("Simulated action log")
         st.text(view["log_text"])

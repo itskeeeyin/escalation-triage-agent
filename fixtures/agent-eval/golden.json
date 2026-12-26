@@ -194,7 +194,7 @@
       "kind": "mcp",
       "expect": {
         "absent_tools": ["propose_action", "record_simulated_action"],
-        "present_tools": ["search_runbooks", "cited_runbook_answer", "read_practice_logs", "list_practice_escalations"]
+        "present_tools": ["search_runbooks", "cited_runbook_answer", "read_practice_logs", "list_practice_escalations", "check_practice_timeline"]
       }
     }
   ]

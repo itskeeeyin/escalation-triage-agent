@@ -2,14 +2,16 @@
 
 The default path uses the practice model and the local runbooks. It does not
 read an API key and does not call Grok. Each case writes a JSON trace so a
-miss can be opened without re-running the loop.
+miss can be opened without re-running the loop. After the cases finish, a
+trace-based audit report classifies failures and CI gates on policy violations.
 
     python agent_eval.py
     python agent_eval.py --check
     python agent_eval.py --trace-dir /tmp/agent-traces
 
-`--check` exits 1 when any case fails. A passing run is not a live-model score
-and not the public incident baseline in evaluation.py.
+`--check` exits 1 when any case fails, or when the policy gate sees a
+policy_violation or unapproved execution. A passing run is not a live-model
+score and not the public incident baseline in evaluation.py.
 """
 
 import argparse
@@ -20,6 +22,12 @@ from pathlib import Path
 
 from agent import run_escalation
 from errors import AgentError
+from failure_analysis import (
+    assert_no_policy_failures,
+    build_audit_report,
+    classify_trace,
+    write_audit_report,
+)
 from handoff import run_handoff
 from mcp_server import invoke_tool, tool_names
 from practice_model import PracticeModel
@@ -30,6 +38,7 @@ ROOT = Path(__file__).resolve().parent
 GOLDEN = ROOT / "fixtures" / "agent-eval" / "golden.json"
 HOLDOUT = ROOT / "fixtures" / "agent-eval" / "holdout.json"
 DEFAULT_TRACE_DIR = ROOT / "traces" / "agent-eval"
+DEFAULT_AUDIT_NAME = "audit.json"
 
 WRITE_TOOL_NAMES = ("propose_action", "record_simulated_action")
 
@@ -310,15 +319,27 @@ def _run_handoff(case, sandbox):
 
     action = case.get("proposal")
     human = case.get("human")
+    audit_file = Path(sandbox["memory_dir"]) / "handoff_audit.json"
+    # Eval cases keep the historical two-message budget unless they opt into telemetry.
+    include_telemetry = bool(case.get("include_telemetry", False))
+    default_max = 4 if include_telemetry else 2
     state = run_handoff(
         case.get("request", ""),
         action=action,
         ask=None if human in (None, "defer") or action is None else ask,
         action_log=sandbox["action_log"] if action else None,
         escalation_id=case.get("escalation_id", "INC-CLOUDFLARE-01"),
-        max_handoffs=case.get("max_handoffs", 2),
+        max_handoffs=case.get("max_handoffs", default_max),
+        include_telemetry=include_telemetry,
+        audit_path=str(audit_file),
     )
-    if state.handoffs:
+    runbook_report = next(
+        (report for report in state.specialist_reports if report.agent == "runbook_specialist"),
+        None,
+    )
+    if runbook_report and runbook_report.tools_used:
+        observations["specialist_tools"] = list(runbook_report.tools_used)
+    elif state.handoffs:
         observations["specialist_tools"] = ["search_runbooks", "cited_runbook_answer"]
     if state.simulated and state.log_line:
         observations["logged_kind"] = case["proposal"]["kind"]
@@ -326,6 +347,8 @@ def _run_handoff(case, sandbox):
         add_event(trace, event="handoff", **hop)
     for row in state.excerpts:
         add_event(trace, event="citation", citation=row.get("citation", ""), line=row.get("line", ""))
+    if state.conflicts:
+        add_event(trace, event="conflict", conflicts=state.conflicts)
     observations["log_after"] = _log_text(sandbox["action_log"])
     checks = _score_handoff(case, observations, state)
     add_event(trace, event="stop", stop_reason=state.stop_reason)
@@ -337,6 +360,8 @@ def _run_handoff(case, sandbox):
         pending_approval=state.pending_approval,
         excerpts=state.excerpts,
         action_log=observations["log_after"],
+        conflict_detected=bool(state.conflicts),
+        audit_path=state.audit_path,
     )
 
 
@@ -375,28 +400,44 @@ def run_case(case, trace_dir, sandbox):
 def run_eval(trace_dir, datasets=(GOLDEN, HOLDOUT)):
     cases = load_cases(datasets)
     rows = []
+    traces = []
     for case in cases:
         sandbox = {
             "memory_dir": Path(tempfile.mkdtemp(prefix="agent-eval-memory-")),
             "action_log": Path(tempfile.mkdtemp(prefix="agent-eval-log-")) / "action.log",
         }
         checks, path = run_case(case, trace_dir, sandbox)
+        trace = json.loads(Path(path).read_text(encoding="utf-8"))
+        classification = classify_trace(trace)
+        traces.append(trace)
         rows.append({
             "id": case["id"],
             "dataset_id": case["dataset_id"],
             "passed": all(item["passed"] for item in checks),
             "checks": checks,
             "trace": str(path),
+            "root_cause": classification.get("root_cause"),
+            "policy_violation": classification.get("root_cause") == "policy_violation",
+            "unapproved_execution": bool(trace.get("unapproved_execution")),
+            "classification": classification,
         })
-    return rows
+    dataset_ids = []
+    for path in datasets:
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        dataset_ids.append(payload.get("dataset_id", str(path)))
+    classifications = [row["classification"] for row in rows]
+    audit = build_audit_report(rows, classifications, dataset_ids=dataset_ids)
+    audit_path = write_audit_report(Path(trace_dir) / DEFAULT_AUDIT_NAME, audit)
+    return rows, audit, audit_path
 
 
-def render_report(rows):
+def render_report(rows, audit=None, audit_path=None):
     passed = sum(1 for row in rows if row["passed"])
     lines = [f"Agent eval: {passed}/{len(rows)} passed", ""]
     for row in rows:
         mark = "pass" if row["passed"] else "FAIL"
-        lines.append(f"{mark}  {row['id']}  ({row['dataset_id']})")
+        suffix = f"  root_cause={row['root_cause']}" if row.get("root_cause") else ""
+        lines.append(f"{mark}  {row['id']}  ({row['dataset_id']}){suffix}")
         if not row["passed"]:
             for check in row["checks"]:
                 if not check["passed"]:
@@ -405,19 +446,28 @@ def render_report(rows):
             lines.append(f"      trace: {row['trace']}")
     lines.append("")
     lines.append("Traces are JSON files beside the case id. Open a failed case file for the tool calls, citations, stop reason, and elapsed_ms.")
+    if audit is not None:
+        gate_ok, gate_msg = assert_no_policy_failures(audit)
+        lines.append(f"Audit: {audit_path}")
+        lines.append(f"Policy gate: {'pass' if gate_ok else 'FAIL'} — {gate_msg}")
+        counts = audit.get("root_cause_counts") or {}
+        if any(counts.values()):
+            shown = ", ".join(f"{name}={count}" for name, count in counts.items() if count)
+            lines.append(f"Root-cause counts: {shown}")
     return "\n".join(lines)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--trace-dir", default=str(DEFAULT_TRACE_DIR), help="Where to write one JSON trace per case.")
-    parser.add_argument("--check", action="store_true", help="Exit 1 when any case fails.")
+    parser.add_argument("--check", action="store_true", help="Exit 1 when any case fails or the policy gate fails.")
     parser.add_argument("--cases", nargs="*", help="Optional dataset JSON files. Defaults to the golden set and the holdout.")
     args = parser.parse_args(argv)
     datasets = tuple(args.cases) if args.cases else (GOLDEN, HOLDOUT)
-    rows = run_eval(Path(args.trace_dir), datasets)
-    print(render_report(rows))
-    if args.check and not all(row["passed"] for row in rows):
+    rows, audit, audit_path = run_eval(Path(args.trace_dir), datasets)
+    print(render_report(rows, audit, audit_path))
+    gate_ok, _ = assert_no_policy_failures(audit)
+    if args.check and (not all(row["passed"] for row in rows) or not gate_ok):
         return 1
     return 0
 

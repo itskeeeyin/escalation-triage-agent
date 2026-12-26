@@ -55,9 +55,9 @@ Seven original events were re-annotated from their actual pages. The AWS citatio
 
 ![Handoff from coordinator to the MCP-only specialist, then back for a human y or yes before a simulated write](images/handoff.png)
 
-The architecture figure is the practice loop. The handoff figure is the two-role demo in `handoff.py`: the specialist may call `search_runbooks` and `cited_runbook_answer` only, then the coordinator still waits for a human yes.
+The architecture figure is the practice loop. The handoff figure is the multi-agent demo in `handoff.py`: the runbook specialist may call `search_runbooks` and `cited_runbook_answer` only; the telemetry specialist may call timeline and log reads only; conflicts or stalls stop as `HUMAN_REVIEW`; then the coordinator still waits for a human yes.
 
-The triage loop and the handoff demo share the human gate. `record_simulated_action` is not offered to the model and is not an MCP tool. A model flag named `approved` is ignored. The specialist returns citations and stops.
+The triage loop and the handoff demo share the human gate and `policy.json` tool scopes. `record_simulated_action` is not offered to the model and is denied as an MCP tool. A model flag named `approved` is ignored. Specialists return citations or a timeline and stop. Risk tiers label autonomous reads (low), local drafts (medium), and simulated mitigations (high).
 
 agent.py loads a synthetic fixture and saved EscalationState. The model picks a tool, the loop applies the result and saves state. The default PracticeModel follows a checklist. RealModel can choose tools through the same interface. Both use the same deterministic ranker.
 

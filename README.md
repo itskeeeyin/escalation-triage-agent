@@ -6,15 +6,15 @@ It is a small, inspectable example of a human-approved agent for support and SRE
 
 ## Architecture
 
-The triage loop, the human gate, the runbook specialist, and the read-only MCP server stay separate. A fuller walk-through is in [How it works](docs/HOW_IT_WORKS.md).
+The triage loop, the human gate, the runbook specialist, the telemetry specialist, and the read-only MCP server stay separate. Tool calls are gated by `policy.json` (allow-list, scopes, risk tiers) before execution. A fuller walk-through is in [How it works](docs/HOW_IT_WORKS.md).
 
 ![escalation-triage-agent architecture: synthetic ticket, triage coordinator, read-only runbook specialist, unverified hypotheses, and a human approval gate before one simulated log line](docs/images/architecture.png)
 
-A synthetic ticket enters the coordinator. The runbook specialist may only search and cite through MCP. Hypotheses stay unverified. `propose_action` stays pending until a person types `y` or `yes`.
+A synthetic ticket enters the coordinator. The runbook specialist may only search and cite through MCP. The telemetry specialist may only read practice logs and timelines. Both are least-privilege and cannot call approval-gated or denied tools. Contradictory diagnoses or stalled specialist output stop as `HUMAN_REVIEW` instead of a silent guess. Hypotheses stay unverified. `propose_action` stays pending until a person types `y` or `yes`.
 
 ![Coordinator to specialist handoff: two-message budget, MCP search and cited answer only, then the same human gate](docs/images/handoff.png)
 
-The specialist returns citations and stops. It cannot approve. The coordinator keeps the stop reason and any pending proposal.
+Each specialist returns citations or a timeline and stops. Neither can approve. The coordinator keeps the stop reason, any conflicts, and any pending proposal. Risk tiers: **low** (autonomous read/search), **medium** (local drafts), **high** (simulated mitigations needing an explicit yes plus a recorded reason).
 
 ![Human approval gate: y, yes, or Approve appends one simulated action.log line; anything else writes nothing](docs/images/approval-gate.png)
 
@@ -74,7 +74,7 @@ Share that `.streamlit.app` URL. A visitor can run the sample with no account an
 
 ## Agent eval
 
-`agent_eval.py` scores the practice model, the handoff demo, and the MCP tool list on synthetic fixtures. It does not read `XAI_API_KEY`. A live Grok run (`agent.py --sample --fresh --real`) is optional and is outside CI.
+`agent_eval.py` scores the practice model, the handoff demo, and the MCP tool list on synthetic fixtures. It does not read `XAI_API_KEY`. Each run also writes a machine-readable `audit.json` that classifies failed or degraded traces into root-cause categories (`reasoning_error`, `tool_misuse`, `policy_violation`, `context_drift`, `environment_timeout`). CI fails on any `policy_violation` or unapproved-execution finding. A live Grok run (`agent.py --sample --fresh --real`) is optional and is outside CI.
 
 This table is the report from an offline run of the committed sets. Golden is `fixtures/agent-eval/golden.json` (`agent-eval-golden-v1`). Holdout is `fixtures/agent-eval/holdout.json` (`agent-eval-holdout-v1`).
 
@@ -96,10 +96,10 @@ Practice `agent_eval` checks the synthetic workflow (15 golden + 5 holdout). The
 
 ```sh
 .venv/bin/python mcp_server.py
-.venv/bin/python handoff.py "What approval form must I file before I restart Redis?"
+.venv/bin/python handoff.py --write-audit "What approval form must I file before I restart Redis?"
 ```
 
-The server speaks newline-delimited JSON-RPC on stdin and stdout. Its tools are `search_runbooks`, `cited_runbook_answer`, `read_practice_logs`, and `list_practice_escalations`. `handoff.py` is a two-role demo: a triage coordinator may ask the runbook specialist once, then still waits for a human yes before a simulated log line. Commands, stop reasons, and the request shape are in [MCP and handoff](docs/MCP_AND_HANDOFF.md).
+The server speaks newline-delimited JSON-RPC on stdin and stdout. Its tools are `search_runbooks`, `cited_runbook_answer`, `read_practice_logs`, `list_practice_escalations`, and `check_practice_timeline`. Calls are checked against `policy.json` first. `handoff.py` is a multi-agent demo: a triage coordinator may ask the runbook specialist and the telemetry specialist, detect conflicts, write `handoff_audit.json`, then still waits for a human yes before a simulated log line. Commands, stop reasons, and the request shape are in [MCP and handoff](docs/MCP_AND_HANDOFF.md).
 
 ## Limits
 
@@ -321,15 +321,15 @@ export XAI_API_KEY='your key'
 
 The key is read from the environment and not printed or saved. `--real` still requests `grok-build-0.1` for tool choice on the synthetic escalation. Runbook answers use `grok-4.7` unless `--xai-model` says otherwise. Ranking remains deterministic and actions remain simulated. The owner reported one live triage run on November 1, 2026, against the previous version of the sample. That is not a runbook score and not validation of these public incidents. CI uses fake clients and never calls a paid model.
 
-## MCP server and a two-agent handoff
+## MCP server and multi-agent handoff
 
-`python mcp_server.py` serves four read-only tools over MCP stdio: runbook search, a cited answer, practice log rows, and the practice escalation list. It does not propose or log an action.
+`python mcp_server.py` serves read-only tools over MCP stdio: runbook search, a cited answer, practice log rows, the practice escalation list, and a practice timeline check. Policy.json gates every call. It does not propose or log an action.
 
-`python handoff.py` runs a triage coordinator that can delegate one question to a runbook specialist. A simulated restart, rollback, or page is still recorded only after a human answers `y` or `yes`. See [how to run both](docs/MCP_AND_HANDOFF.md).
+`python handoff.py` runs a triage coordinator that can delegate to a runbook specialist and a telemetry specialist, detect conflicts, and write `handoff_audit.json`. A simulated restart, rollback, or page is still recorded only after a human answers `y` or `yes`. See [how to run both](docs/MCP_AND_HANDOFF.md).
 
 ## Agent eval and traces
 
-The score for this set is the table near the top of this file: 15/15 golden, 5/5 holdout, 20/20 together. One JSON trace per case is written under `traces/agent-eval/`. That directory is local output. Open the case file named in a failure to see the tool calls, citations, stop reason, and elapsed time. See [how to run it](docs/AGENT_EVAL.md). This set is not the public incident baseline above.
+The score for this set is the table near the top of this file: 15/15 golden, 5/5 holdout, 20/20 together. One JSON trace per case is written under `traces/agent-eval/`, plus `audit.json` for root-cause classification and the policy gate. That directory is local output. Open the case file named in a failure to see the tool calls, citations, stop reason, and elapsed time. See [how to run it](docs/AGENT_EVAL.md). This set is not the public incident baseline above.
 
 ## Tests
 

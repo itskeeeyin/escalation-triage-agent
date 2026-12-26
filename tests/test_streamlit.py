@@ -29,6 +29,10 @@ def test_sample_triage_stops_for_approval_and_writes_nothing(monkeypatch):
     assert "not sent" in view["summary"].lower() or "Nothing has been simulated" in view["summary"]
     assert view["pending"].startswith("Nothing has run yet.")
     assert "kind:" in view["pending"]
+    assert "risk_tier: high" in view["pending"]
+    assert view.get("audit")
+    assert "risk_tiers:" in view["audit"]
+    assert view.get("risk_tier") == "high"
     assert view["citations"] != "No runbook sections were cited."
     assert "propose_action:" in view["trace"]
     assert view["log_text"] == ""

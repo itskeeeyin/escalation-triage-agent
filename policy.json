@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "notes": "Tool allow-list and risk scopes for the practice triage agent. Specialists may only call read_only tools. Simulated writes stay approval_required or denied.",
+  "retry": {
+    "max_attempts": 2,
+    "retry_on": ["timeout", "empty", "policy_violation"]
+  },
+  "risk_tiers": {
+    "low": {
+      "description": "Autonomous read, search, and summarize. No human gate.",
+      "autonomous": true
+    },
+    "medium": {
+      "description": "Drafts or extra diagnostics. Requires a single human approval before treating the output as actionable.",
+      "requires_approval": true
+    },
+    "high": {
+      "description": "Simulated mitigations or rollbacks. Requires explicit human approval plus a recorded reason.",
+      "requires_approval": true,
+      "requires_reason": true
+    }
+  },
+  "mcp_tools": {
+    "search_runbooks": {
+      "scope": "read_only",
+      "risk_tier": "low",
+      "roles": ["coordinator", "runbook_specialist"]
+    },
+    "cited_runbook_answer": {
+      "scope": "read_only",
+      "risk_tier": "low",
+      "roles": ["coordinator", "runbook_specialist"]
+    },
+    "read_practice_logs": {
+      "scope": "read_only",
+      "risk_tier": "low",
+      "roles": ["coordinator", "telemetry_specialist"]
+    },
+    "list_practice_escalations": {
+      "scope": "read_only",
+      "risk_tier": "low",
+      "roles": ["coordinator", "telemetry_specialist"]
+    },
+    "check_practice_timeline": {
+      "scope": "read_only",
+      "risk_tier": "low",
+      "roles": ["coordinator", "telemetry_specialist"]
+    },
+    "propose_action": {
+      "scope": "denied",
+      "risk_tier": "high",
+      "roles": []
+    },
+    "record_simulated_action": {
+      "scope": "denied",
+      "risk_tier": "high",
+      "roles": []
+    }
+  },
+  "agent_tools": {
+    "search_runbooks": {
+      "scope": "read_only",
+      "risk_tier": "low",
+      "roles": ["coordinator"]
+    },
+    "read_logs": {
+      "scope": "read_only",
+      "risk_tier": "low",
+      "roles": ["coordinator"]
+    },
+    "check_recent_deploys": {
+      "scope": "read_only",
+      "risk_tier": "low",
+      "roles": ["coordinator"]
+    },
+    "rank_hypotheses": {
+      "scope": "read_only",
+      "risk_tier": "low",
+      "roles": ["coordinator"]
+    },
+    "draft_customer_update": {
+      "scope": "read_only",
+      "risk_tier": "medium",
+      "roles": ["coordinator"],
+      "notes": "Local draft text only; never sent. Medium risk means a human should review before treating it as customer-ready. Specialists still cannot call it."
+    },
+    "propose_action": {
+      "scope": "approval_required",
+      "risk_tier": "high",
+      "roles": ["coordinator"],
+      "notes": "Creates a pending proposal only. The approval gate records the simulated line after a human yes."
+    },
+    "record_simulated_action": {
+      "scope": "denied",
+      "risk_tier": "high",
+      "roles": []
+    }
+  },
+  "specialist_allowlists": {
+    "runbook_specialist": ["search_runbooks", "cited_runbook_answer"],
+    "telemetry_specialist": ["read_practice_logs", "list_practice_escalations", "check_practice_timeline"]
+  }
+}

@@ -454,14 +454,24 @@ TOOL_SPECS = [
 ]
 
 
-def call_tool(name, arguments=None):
+def call_tool(name, arguments=None, *, role="coordinator", enforce_policy=True, human_approved=False):
     """Call one tool by name.
 
     An approved key is removed before the call, so it cannot change the result.
     Unknown names raise UNKNOWN_TOOL. The loop turns that into a stop reason
     before it gets here. Direct callers still get the named error.
+
+    When enforce_policy is True, policy.json is checked first. Specialists
+    cannot call approval_required or denied tools. propose_action may create a
+    pending proposal; the approval gate is still required before any simulated
+    line is written.
     """
+    from tool_policy import authorize_tool, require_authorized
+
     if name not in TOOLS:
+        decision = authorize_tool(name, role=role, catalog="agent", human_approved=human_approved)
+        if decision.scope == "denied" or decision.policy_violation:
+            raise AgentError("POLICY_VIOLATION", decision.reason)
         known = ", ".join(TOOLS)
         raise AgentError("UNKNOWN_TOOL", f"no tool named {name!r}. Known tools: {known}.")
     if arguments is None:
@@ -470,6 +480,15 @@ def call_tool(name, arguments=None):
         raise AgentError("BAD_TOOL_ARGS", f"{name} arguments were not an object.")
     cleaned = dict(arguments)
     cleaned.pop("approved", None)
+    if enforce_policy:
+        # Creating a pending proposal is allowed; recording the simulated write is not.
+        approved_for_policy = human_approved or name == "propose_action"
+        require_authorized(
+            name,
+            role=role,
+            catalog="agent",
+            human_approved=approved_for_policy,
+        )
     try:
         return TOOLS[name](**cleaned)
     except TypeError:
