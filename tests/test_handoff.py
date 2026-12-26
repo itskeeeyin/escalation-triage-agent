@@ -9,7 +9,9 @@ from handoff import (
     MAX_HANDOFFS,
     NO_RUNBOOK_MATCH,
     RUNBOOK_ANSWERED,
+    RUNBOOK_SPECIALIST,
     SPECIALIST,
+    TELEMETRY_SPECIALIST,
     TRIAGE_COMPLETE,
     run_handoff,
 )
@@ -21,7 +23,8 @@ QUESTION = "Which checks should I review for a slow dashboard?"
 
 
 def test_question_is_handed_to_the_specialist(tmp_path):
-    state = run_handoff(QUESTION, action_log=tmp_path / "action.log")
+    # Default path includes telemetry; keep this case focused on the runbook hop.
+    state = run_handoff(QUESTION, action_log=tmp_path / "action.log", include_telemetry=False)
     assert state.stop_reason == RUNBOOK_ANSWERED
     assert [step["to"] for step in state.handoffs] == [SPECIALIST, "triage_coordinator"]
     assert state.excerpts
@@ -34,6 +37,7 @@ def test_specialist_reports_when_the_guides_do_not_answer(tmp_path):
     state = run_handoff(
         "What approval form must I file before I rotate the Redis password?",
         action_log=tmp_path / "action.log",
+        include_telemetry=False,
     )
     assert state.stop_reason == NO_RUNBOOK_MATCH
     assert state.handoffs[0]["to"] == SPECIALIST
@@ -70,6 +74,7 @@ def test_handoff_then_approval_records_one_line(tmp_path, answer):
         ask=ask,
         action_log=log_path,
         escalation_id="INC-CLOUDFLARE-01",
+        include_telemetry=False,
     )
     assert state.stop_reason == TRIAGE_COMPLETE
     assert state.handoffs[0]["to"] == SPECIALIST
@@ -89,6 +94,7 @@ def test_defer_leaves_the_proposal_pending(tmp_path):
         action={"kind": "page_oncall", "target": "checkout-api", "reason": "practice"},
         ask=None,
         action_log=log_path,
+        include_telemetry=False,
     )
     assert state.stop_reason == APPROVAL_REQUIRED
     assert state.pending_approval["status"] == "pending"

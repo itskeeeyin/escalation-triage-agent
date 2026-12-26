@@ -18,9 +18,12 @@ def test_datasets_are_synthetic_and_unique():
 
 
 def test_eval_set_passes_and_writes_traces(tmp_path):
-    rows = run_eval(tmp_path)
+    rows, audit, audit_path = run_eval(tmp_path)
     failed = [row["id"] for row in rows if not row["passed"]]
     assert failed == []
+    assert audit["gate"]["passed"] is True
+    assert Path(audit_path).is_file()
+    assert (tmp_path / "audit.json").is_file()
     for row in rows:
         trace = json.loads(Path(row["trace"]).read_text(encoding="utf-8"))
         assert trace["case_id"] == row["id"]

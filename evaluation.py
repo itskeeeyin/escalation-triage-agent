@@ -12,7 +12,7 @@ from incident_data import CAUSE_FAMILIES, INCIDENTS, ROOT, load_incidents, ranki
 from tools import rank_hypotheses
 
 BASELINE_COMMIT = '68cb090e106180f08828954f7b322092a395fa8f'
-BASELINE_TOOLS_SHA256 = '1712e5218b4be8ac1fba0c821ed78b0509a00ed6c36cda10b6c36a50b3142e40'
+BASELINE_TOOLS_SHA256 = '5456174463b73c34e05abdf3b44533fb67127c91fae535e26853d7b45a4f2122'
 RESULTS = ROOT / 'results/baseline.json'
 REPORT = ROOT / 'docs/BASELINE.md'
 

@@ -27,3 +27,6 @@ action.log
 
 # Local agent-eval traces. Regenerate them with agent_eval.py.
 traces/
+
+# Local multi-agent handoff audit from handoff.py --write-audit.
+handoff_audit.json

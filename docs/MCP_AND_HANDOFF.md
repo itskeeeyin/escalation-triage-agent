@@ -10,16 +10,17 @@ Both pieces are local and offline. They do not call Grok, OpenAI, Gemini, or Oll
 python mcp_server.py
 ```
 
-Registered tools, all read-only:
+Registered tools, all read-only, and gated by `policy.json` before execution:
 
-| Tool | What it returns |
-| --- | --- |
-| `search_runbooks` | Up to three scored passages from `runbook_search.search`, with citations |
-| `cited_runbook_answer` | A supported check or approval line from `runbook_search.answer`, or an empty list |
-| `read_practice_logs` | Synthetic log rows for one practice escalation id |
-| `list_practice_escalations` | Practice ids, services, and ticket text |
+| Tool | What it returns | Typical role |
+| --- | --- | --- |
+| `search_runbooks` | Up to three scored passages from `runbook_search.search`, with citations | runbook specialist |
+| `cited_runbook_answer` | A supported check or approval line from `runbook_search.answer`, or an empty list | runbook specialist |
+| `read_practice_logs` | Synthetic log rows for one practice escalation id | telemetry specialist |
+| `list_practice_escalations` | Practice ids, services, and ticket text | telemetry specialist |
+| `check_practice_timeline` | Chronological synthetic logs and deploys for one escalation | telemetry specialist |
 
-`propose_action` and `record_simulated_action` are not MCP tools. A client cannot approve or log an action through this server.
+`propose_action` and `record_simulated_action` are denied MCP tools. A client cannot approve or log an action through this server. Specialists are limited to their allow-lists in `policy.json` and may never call approval-gated or denied tools.
 
 A client sends one JSON object per line. Example:
 
@@ -33,15 +34,18 @@ A client sends one JSON object per line. Example:
 
 ## Multi-agent handoff
 
-`handoff.py` is a two-role demo, not a new agent framework.
+`handoff.py` is a small coordinator demo, not a new agent framework.
 
 - The triage coordinator owns the request and the stop reason.
-- A question is delegated to the runbook specialist. The specialist may call only `search_runbooks` and `cited_runbook_answer` through `invoke_tool`.
-- The specialist returns the citations to the coordinator and stops. It never proposes or logs an action.
-- A proposal stays with the coordinator. `propose_action` always returns status `pending`. An `approved` flag on the proposal is ignored.
+- A question is delegated to the runbook specialist (`search_runbooks`, `cited_runbook_answer`) and, by default, to the telemetry specialist (`check_practice_timeline`, `read_practice_logs`).
+- Each specialist returns citations or a timeline and stops. Neither proposes or logs an action.
+- The coordinator compares specialist reports. Contradictory diagnosis hypotheses, or stalled/partial specialist output, stop as `HUMAN_REVIEW` instead of guessing. Procedure labels from runbooks do not conflict with telemetry diagnoses.
+- `--write-audit` (or `--audit PATH`) writes `handoff_audit.json` with each agent's inputs, outputs, stop reason, and any conflicts.
+- A proposal stays with the coordinator. `propose_action` always returns status `pending`. An `approved` flag on the proposal is ignored. High-risk kinds need an explicit human yes plus a recorded reason.
 - The simulated line is appended only when the human answers `y` or `yes`, using the same `human_said_yes` check as `agent.py`. Any other answer writes nothing.
 - `--defer-approval` leaves the proposal pending and does not ask.
-- The handoff budget is two messages (out and back). A smaller budget stops with `MAX_HANDOFFS` before a write.
+- `--no-telemetry` skips the telemetry specialist (useful for runbook-only checks).
+- The default handoff budget is four messages (two specialists × out and back). A smaller budget stops with `MAX_HANDOFFS` before a write.
 
 Question only:
 
@@ -63,6 +67,6 @@ Question and proposal together: the coordinator asks the specialist first, then 
 python handoff.py --defer-approval --propose restart --target checkout-api --reason "practice only" "Which checks should I review for a slow dashboard?"
 ```
 
-Stop reasons printed as `Stop reason: NAME`: `RUNBOOK_ANSWERED`, `NO_RUNBOOK_MATCH`, `APPROVAL_REQUIRED`, `TRIAGE_COMPLETE`, `ACTION_DENIED`, `MAX_HANDOFFS`, `NEEDS_CLARIFICATION`.
+Stop reasons printed as `Stop reason: NAME`: `RUNBOOK_ANSWERED`, `NO_RUNBOOK_MATCH`, `APPROVAL_REQUIRED`, `TRIAGE_COMPLETE`, `ACTION_DENIED`, `MAX_HANDOFFS`, `NEEDS_CLARIFICATION`, `HUMAN_REVIEW`.
 
 Nothing in this demo restarts a process, rolls back a deploy, pages anyone, or sends the customer draft. Practice escalation text stays the synthetic fixtures already in the repository.

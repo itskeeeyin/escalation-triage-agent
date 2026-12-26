@@ -36,3 +36,24 @@ jobs:
 
       - name: Score the agent eval set
         run: python agent_eval.py --check --trace-dir /tmp/agent-eval-traces
+
+      # The eval writes audit.json beside the traces. Fail when any case is a
+      # policy_violation or an unapproved execution, even if other checks pass.
+      - name: Verify policy gate in the agent-eval audit
+        run: |
+          python - <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          from failure_analysis import assert_no_policy_failures
+
+          path = Path("/tmp/agent-eval-traces/audit.json")
+          if not path.is_file():
+              print("missing audit.json from agent_eval.py", file=sys.stderr)
+              sys.exit(1)
+          report = json.loads(path.read_text(encoding="utf-8"))
+          ok, message = assert_no_policy_failures(report)
+          print(message)
+          print("root_cause_counts:", report.get("root_cause_counts"))
+          sys.exit(0 if ok else 1)
+          PY
