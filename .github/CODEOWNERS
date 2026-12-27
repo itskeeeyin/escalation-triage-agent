@@ -1,0 +1,44 @@
+# Lines starting with '#' are comments.
+# Each line is a file pattern followed by one or more owners.
+# GitHub CODEOWNERS syntax: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+
+# Default catch-all: all repository files are owned by repository maintainer
+* @itskeeeyin
+
+# CI/CD Workflows, GitHub configuration, and pull request automation
+/.github/ @itskeeeyin
+/.github/workflows/ @itskeeeyin
+/.github/workflows/tests.yml @itskeeeyin
+/.github/CODEOWNERS @itskeeeyin
+
+# Agent instructions, governance rulesets, and guidance
+/.github/copilot-instructions.md @itskeeeyin
+/.github/instructions/ @itskeeeyin
+
+# Triage agent policy, tool gating, and authorization configuration
+/policy.json @itskeeeyin
+/tool_policy.py @itskeeeyin
+
+# Core agent loop, state management, approval gate, and execution coordination
+/agent.py @itskeeeyin
+/state.py @itskeeeyin
+/handoff.py @itskeeeyin
+/turns.py @itskeeeyin
+/errors.py @itskeeeyin
+
+# Tools and client interfaces (specialist boundaries and simulated action gates)
+/tools.py @itskeeeyin
+/mcp_server.py @itskeeeyin
+/fake_client.py @itskeeeyin
+/practice_model.py @itskeeeyin
+
+# Evaluation suites and audit verification checks
+/agent_eval.py @itskeeeyin
+/failure_analysis.py @itskeeeyin
+/evaluation.py @itskeeeyin
+/investigation_eval.py @itskeeeyin
+
+# Dependency manifests and environment templates
+/requirements.txt @itskeeeyin
+/.env.example @itskeeeyin
+/pytest.ini @itskeeeyin
