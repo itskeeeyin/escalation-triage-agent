@@ -10,6 +10,7 @@
 /.github/workflows/ @itskeeeyin
 /.github/workflows/tests.yml @itskeeeyin
 /.github/CODEOWNERS @itskeeeyin
+/.github/PULL_REQUEST_TEMPLATE.md @itskeeeyin
 
 # Agent instructions, governance rulesets, and guidance
 /.github/copilot-instructions.md @itskeeeyin
